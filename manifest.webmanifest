@@ -1,0 +1,27 @@
+{
+  "id": "./",
+  "name": "RPE Employee Monitoring",
+  "short_name": "RPE Monitor",
+  "description": "Dashboard publik agregat kehadiran Rampa Estate",
+  "lang": "id",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f2f4f7",
+  "theme_color": "#a51f2d",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "./icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
