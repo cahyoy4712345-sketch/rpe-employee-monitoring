@@ -1,5 +1,5 @@
 'use strict';
-const CACHE='rpe-public-pwa-v4';
+const CACHE='rpe-public-pwa-v5';
 const root=self.registration.scope;
 const index=new URL('index.html',root).href;
 const data=new URL('data-public.json',root).href;
