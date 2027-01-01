@@ -1,9 +1,10 @@
 'use strict';
-const CACHE='rpe-public-pwa-v6';
+const CACHE='rpe-public-pwa-v7';
 const root=self.registration.scope;
 const index=new URL('index.html',root).href;
 const data=new URL('data-public.json',root).href;
-const assets=['index.html','manifest.webmanifest','icon-192.svg','icon-512.svg'].map(x=>new URL(x,root).href);
+const payrollIndex=new URL('payroll/index.html',root).href,payrollRoot=new URL('payroll/',root).href;
+const assets=['index.html','manifest.webmanifest','icon-192.svg','icon-512.svg','payroll/index.html','payroll/app.js','payroll/dashboard-responsive.css','payroll/update-runtime.js','payroll/icon-192.png','payroll/icon-512.png','payroll/PDFJS-LICENSE.txt','payroll/pdf-0.txt','payroll/pdf-1.txt','payroll/pdf-2.txt','payroll/worker-0.txt','payroll/worker-1.txt','payroll/worker-2.txt','payroll/worker-3.txt','payroll/worker-4.txt','payroll/worker-5.txt','payroll/worker-6.txt'].map(x=>new URL(x,root).href);
 const expectedCodes=['K','M','S1','S2','C','P','P1','P3','P4','HM','KM','HL','KL','H1','H2',''];
 const nonneg=n=>Number.isSafeInteger(n)&&n>=0;
 function valid(d){
@@ -77,6 +78,7 @@ self.addEventListener('fetch',event=>{
  if(url.origin!==base.origin)return;
  const path=url.origin+url.pathname;
  if(path===data){event.respondWith(publicData());return;}
+ if(req.mode==='navigate'&&(path===payrollRoot||path===payrollIndex)){event.respondWith((async()=>{const c=await caches.open(CACHE);try{return await fetchFresh(req)}catch(e){return (await c.match(payrollIndex))||new Response('Buka menu payroll saat online pertama kali.',{status:503})}})());return;}
  if(req.mode==='navigate'&&(path===root||path===index)){event.respondWith(navigation(req));return;}
  if(assets.includes(path)){event.respondWith((async()=>{const c=await caches.open(CACHE);return (await c.match(path))||fetch(req);})());}
 });

@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "RPE Employee Monitoring",
-  "short_name": "RPE Monitor",
-  "description": "Dashboard publik agregat kehadiran Rampa Estate",
+  "name": "RPE Employee & Payroll Monitoring",
+  "short_name": "RPE Monitoring",
+  "description": "Monitoring kehadiran dan payroll Rampa Estate; data payroll lokal terenkripsi",
   "lang": "id",
   "start_url": "./",
   "scope": "./",
