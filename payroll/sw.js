@@ -1,0 +1,10 @@
+'use strict';
+const CACHE='rpe-payroll-shell-2027-01-01-v1';
+const SCOPE=self.registration.scope;
+const ASSETS=['./','index.html','app.js','manifest.webmanifest','icon-192.png','icon-512.png'].map(x=>new URL(x,SCOPE).href);
+self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(ASSETS.map(u=>new Request(u,{cache:'reload'})));await self.skipWaiting()})()));
+self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const n of await caches.keys())if(n.startsWith('rpe-payroll-shell-')&&n!==CACHE)await caches.delete(n);await self.clients.claim()})()));
+self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;const u=new URL(e.request.url),canonical=u.origin+u.pathname;if(!canonical.startsWith(SCOPE))return;
+ if(e.request.mode==='navigate'){e.respondWith((async()=>{const c=await caches.open(CACHE);return (await c.match(new URL('index.html',SCOPE).href))||fetch(e.request)})());return;}
+ if(ASSETS.includes(canonical))e.respondWith((async()=>{const c=await caches.open(CACHE);return (await c.match(canonical))||fetch(e.request)})());
+});
