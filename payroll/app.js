@@ -10,12 +10,32 @@ function status(s){$('status').textContent=s}
 function network(){const x=$('network');x.textContent=navigator.onLine?'Online':'Offline';x.className='pill '+(navigator.onLine?'green':'orange')}
 function getSnapshot(){if(snapshot)return snapshot;try{const x=localStorage.getItem(SNAP);if(x)snapshot=JSON.parse(x)}catch(e){}return snapshot}
 function infoSnapshot(){const m=getSnapshot();$('snapshotInfo').textContent=m?'Data tersedia: '+m.updated:'Belum ada data pada perangkat ini.';$('snapshotField').hidden=!!m;$('snapshotReady').hidden=!m;$('lastUpdate').textContent=m?'Data: '+m.updated:''}
-async function checkedCache(){try{const m=getSnapshot();infoSnapshot();const stamp=await idbGet('updated').catch(()=>null);if(stamp)$('lastUpdate').textContent='Update: '+new Date(stamp).toLocaleString('id-ID');const names=await caches.keys();let ready=false;for(const n of names.filter(n=>n.startsWith('rpe-payroll-shell-'))){const c=await caches.open(n);if(n.endsWith('-v6')&&await c.match(new URL('update-runtime.js',location.href))&&await c.match(new URL('worker-6.txt',location.href))&&await c.match(new URL('dashboard-responsive.css',location.href))){ready=true;break}}$('cache').textContent=ready?(m?'Offline siap':'PWA siap; impor data'):'Cache dalam proses';$('cache').className='pill '+(ready&&m?'green':'orange');return ready}catch(e){$('cache').textContent='Cache belum siap';return false}}
+async function checkedCache(){try{const m=getSnapshot();infoSnapshot();const stamp=await idbGet('updated').catch(()=>null);if(stamp)$('lastUpdate').textContent='Update: '+new Date(stamp).toLocaleString('id-ID');const names=await caches.keys();let ready=false;for(const n of names.filter(n=>n.startsWith('rpe-payroll-shell-'))){const c=await caches.open(n);if(n.endsWith('-v7')&&await c.match(new URL('update-runtime.js',location.href))&&await c.match(new URL('worker-6.txt',location.href))&&await c.match(new URL('dashboard-responsive.css',location.href))){ready=true;break}}$('cache').textContent=ready?(m?'Offline siap':'PWA siap; impor data'):'Cache dalam proses';$('cache').className='pill '+(ready&&m?'green':'orange');return ready}catch(e){$('cache').textContent='Cache belum siap';return false}}
 async function init(){network();if('serviceWorker' in navigator){try{reg=await navigator.serviceWorker.register('./sw.js',{scope:'./'});navigator.serviceWorker.ready.then(checkedCache);reg.addEventListener('updatefound',()=>{const w=reg.installing;w?.addEventListener('statechange',()=>{if(w.state==='activated')checkedCache()})});navigator.serviceWorker.addEventListener('controllerchange',checkedCache);await checkedCache()}catch(e){$('cache').textContent='Cache gagal';status('Cache belum berhasil disiapkan. Gunakan HTTPS atau localhost.')}}else $('cache').textContent='Offline tidak didukung'}
 window.addEventListener('online',()=>{network();reg?.update().catch(()=>{});checkedCache()});window.addEventListener('offline',network);window.addEventListener('resize',()=>document.documentElement.style.setProperty('--bar-height',$('bar').offsetHeight+'px'));
 function validSnapshot(m){return m&&typeof m.ciphertext==='string'&&m.ciphertext.length<=20000000&&/^[A-Za-z0-9+/=]+$/.test(m.ciphertext)&&typeof m.updated==='string'&&m.updated.length<=60&&/^[a-f0-9]{64}$/.test(m.sha256)}
 async function verifiedBytes(m){if(!validSnapshot(m))throw Error('Format snapshot tidak valid.');const all=from64(m.ciphertext);const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',all)),x=>x.toString(16).padStart(2,'0')).join('');if(hash!==m.sha256)throw Error('Integritas snapshot gagal.');return all}
-$('snapshotFile').onchange=async()=>{try{const f=$('snapshotFile').files[0];if(!f)return;if(getSnapshot())throw Error('Data sudah tersimpan. Gunakan file aktivasi asli.');if(f.size>22000000)throw Error('File terlalu besar.');const m=JSON.parse(await f.text());await verifiedBytes(m);snapshot=m;try{localStorage.setItem(SNAP,JSON.stringify(m));status('Data terenkripsi tersimpan pada perangkat. Pilih file aktivasi asli.')}catch(e){status('Data hanya tersedia untuk sesi ini; penyimpanan perangkat tidak tersedia.')}infoSnapshot();checkedCache()}catch(e){status(e.message||'Data tidak dapat dibaca.')}finally{$('snapshotFile').value=''}};
+async function rememberSnapshot(m){
+ await verifiedBytes(m);
+ // Preserve the existing local copy as an independent fallback.
+ try{localStorage.setItem(SNAP,JSON.stringify(m))}catch(e){}
+ await idbPut('snapshot',m);
+}
+async function restoreSnapshot(){
+ const current=getSnapshot();
+ if(current){
+  try{await rememberSnapshot(current);return current}catch(e){}
+ }
+ const saved=await idbGet('snapshot').catch(()=>null);
+ if(saved){await verifiedBytes(saved);snapshot=saved;try{localStorage.setItem(SNAP,JSON.stringify(saved))}catch(e){}return saved}
+ return current;
+}
+async function requestPersistence(){
+ try{const storage=navigator.storage;if(!storage)return false;
+ return (await storage.persisted?.())===true||(await storage.persist?.())===true
+ }catch(e){return false}
+}
+$('snapshotFile').onchange=async()=>{try{const f=$('snapshotFile').files[0];if(!f)return;if(await restoreSnapshot())throw Error('Data sudah tersimpan. Tidak perlu memilih ulang.');if(f.size>22000000)throw Error('File terlalu besar.');const m=JSON.parse(await f.text());await verifiedBytes(m);await rememberSnapshot(m);snapshot=m;await requestPersistence();status('Data terenkripsi tersimpan pada perangkat. Pilih file aktivasi asli.');infoSnapshot();checkedCache()}catch(e){status(e.message||'Data tidak dapat dibaca.')}finally{$('snapshotFile').value=''}};
 async function readSnapshot(k){
  const m=getSnapshot();if(!m)throw Error('Pilih file RPE_Payroll_Data_Terenkripsi.rpe terlebih dahulu.');
  const all=await verifiedBytes(m);
@@ -74,16 +94,16 @@ $('form').onsubmit=async e=>{e.preventDefault();if(opening)return;opening=true;$
  const match=(await f.text()).match(/(?:^|\s)([A-Za-z0-9_-]{43})(?=\s|$)/);if(!match)throw Error('File aktivasi tidak valid.');
  bytes=from64(match[1]);const key=await crypto.subtle.importKey('raw',bytes,{name:'AES-GCM'},false,['encrypt','decrypt']);
  // Validate snapshot and prior encrypted updates before remembering the device.
- await readSnapshot(key);await loadLocal(key);await idbPut('remembered-key',key);await openLocal(key);
+ await readSnapshot(key);await loadLocal(key);await rememberSnapshot(getSnapshot());await idbPut('remembered-key',key);await requestPersistence();await openLocal(key);
  }catch(err){secret=null;status(err.name==='OperationError'?'File aktivasi tidak cocok dengan data.':err.message||'Data tidak dapat dibuka.')}finally{bytes?.fill(0);$('keyfile').value='';$('unlock').disabled=false;opening=false}};
 window.addEventListener('message',async e=>{if(e.source!==$('app').contentWindow||e.origin!=='null'||!secret)return;const d=e.data,g=generation,k=secret;
  if(!d||!Number.isSafeInteger(d.id))return;
  const reply=(value,error)=>{if(g===generation&&secret===k)e.source.postMessage({type:'RPE_RESULT',id:d.id,value,error},'*')};
  if(d.type==='RPE_PDF'){let doc;try{if(!(d.bytes instanceof ArrayBuffer)||d.bytes.byteLength>35000000)throw Error('PDF maksimal 35 MB.');const lib=await pdfLibrary();doc=await lib.getDocument({data:new Uint8Array(d.bytes),disableFontFace:true,isEvalSupported:false,verbosity:0}).promise;if(doc.numPages>150)throw Error('PDF maksimal 150 halaman.');const pages=[];for(let p=1;p<=doc.numPages;p++){const pg=await doc.getPage(p),c=await pg.getTextContent();pages.push(c.items.filter(x=>typeof x.str==='string').map(x=>({str:x.str,transform:x.transform,width:x.width})));}reply(pages)}catch(err){reply(null,err.message||'PDF tidak dapat dibaca.')}finally{if(doc)await doc.destroy().catch(()=>{})}return}
  if(d.type!=='RPE_SAVE'||![ATT,PAY].includes(d.key)||typeof d.value!=='string'||d.value.length>30000000)return;
- saveQueue=saveQueue.then(async()=>{if(g!==generation||secret!==k)throw Error('Sesi berakhir.');const next={...localItems,[d.key]:d.value},iv=crypto.getRandomValues(new Uint8Array(12)),buf=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:LOCAL_AAD},k,enc.encode(JSON.stringify({v:2,items:next})))),all=new Uint8Array(iv.length+buf.length);all.set(iv);all.set(buf,iv.length);await idbPut('updates',to64(all));localItems=next;localStorage.removeItem(STORE);const stamp=new Date().toISOString();await idbPut('updated',stamp).catch(()=>{});$('lastUpdate').textContent='Update: '+new Date(stamp).toLocaleString('id-ID');$('cache').textContent='Perubahan lokal terenkripsi';reply(true)}).catch(err=>{reply(null,err.message||'Gagal simpan lokal');$('cache').textContent='Gagal simpan lokal'});
+ saveQueue=saveQueue.then(async()=>{if(g!==generation||secret!==k)throw Error('Sesi berakhir.');const next={...localItems,[d.key]:d.value},iv=crypto.getRandomValues(new Uint8Array(12)),buf=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:LOCAL_AAD},k,enc.encode(JSON.stringify({v:2,items:next})))),all=new Uint8Array(iv.length+buf.length);all.set(iv);all.set(buf,iv.length);await idbPut('updates',to64(all));await requestPersistence();localItems=next;localStorage.removeItem(STORE);const stamp=new Date().toISOString();await idbPut('updated',stamp).catch(()=>{});$('lastUpdate').textContent='Update: '+new Date(stamp).toLocaleString('id-ID');$('cache').textContent='Perubahan lokal terenkripsi';reply(true)}).catch(err=>{reply(null,err.message||'Gagal simpan lokal');$('cache').textContent='Gagal simpan lokal'});
 });
 $('updatePdf').onclick=()=>$('app').contentWindow.postMessage({type:'RPE_NAV',tab:'source'},'*');
 
 $('lock').onclick=async()=>{await saveQueue;try{await idbPut('remembered-key',undefined)}catch(e){$('cache').textContent='Gagal menghapus aktivasi';return}generation++;secret=null;localItems={};$('app').srcdoc='';$('app').hidden=true;$('login').hidden=false;$('lock').hidden=true;$('updatePdf').hidden=true;document.body.classList.remove('unlocked');status('Data dikunci; pilih file aktivasi untuk membuka kembali.');checkedCache()};
-infoSnapshot();init();(async()=>{try{const k=await idbGet('remembered-key');if(k&&getSnapshot()){opening=true;$('unlock').disabled=true;status('Membuka data perangkat…');await openLocal(k)}}catch(e){status('Aktivasi belum tersedia. Pilih file aktivasi asli.')}finally{opening=false;$('unlock').disabled=false}})();
+infoSnapshot();init();(async()=>{try{await restoreSnapshot();infoSnapshot();const k=await idbGet('remembered-key');if(k&&getSnapshot()){opening=true;$('unlock').disabled=true;status('Membuka data perangkat…');await openLocal(k);await requestPersistence()}}catch(e){status('Aktivasi belum tersedia. Pilih file aktivasi asli.')}finally{opening=false;$('unlock').disabled=false}})();
