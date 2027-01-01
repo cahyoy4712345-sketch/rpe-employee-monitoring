@@ -37,3 +37,71 @@ el('payImport').onclick=async()=>{const m=+el('payImportMonth').value,f=el('payI
  dpLatest=Math.max(...P.map(r=>r.month));el('dpMonth').innerHTML=uniq(P.map(r=>r.month)).sort((a,b)=>a-b).map(v=>opt(v,dpMonthLabel(v))).join('');el('dpMonth').value=String(dpLatest);
  el('payDiv').innerHTML=opt('','Total RPE')+uniq(P.map(r=>r.division)).sort().map(v=>opt(v,v)).join('');el('dpJobUnit').innerHTML=el('payDiv').innerHTML;page=0;all=false;renderPayroll();renderPayrollDashboard();s.textContent='Berhasil disimpan terenkripsi: '+dpMonthLabel(m)+' • '+result.rows.length+' karyawan • '+rup(result.grand);el('payImportFile').value='';
  }catch(e){s.textContent='Tidak dapat memperbarui: '+e.message}finally{b.disabled=false}};
+
+/* Private dashboard and exports use the same calculation model. */
+function rpeWageRanking(records,period,bi){
+ const slice=dpSlices(records,bi)[period],unitGroups=divisionData(slice);
+ return unitGroups.map(([unit,rs])=>{
+  const people=[...grp(rs,r=>r.nik)].map(([nik,rs])=>{
+   const last=[...rs].sort((a,b)=>b.month-a.month)[0],matched=rs.filter(r=>r.status==='matched');
+   return {nik,name:last.name,job:last.job,months:uniq(rs.map(r=>r.month)).length,matched:matched.length,net:sum(rs,r=>r.net),prem:sum(rs,premium),K:matched.length?sum(matched,r=>r.K):null,M:matched.length?sum(matched,r=>r.M):null};
+  });
+  const highest=[...people].sort((a,b)=>b.net-a.net||a.nik.localeCompare(b.nik)).slice(0,10);
+  const lowest=[...people].sort((a,b)=>a.net-b.net||a.nik.localeCompare(b.nik)).slice(0,10);
+  return {unit,count:people.length,highest,lowest};
+ });
+}
+const rankPanel=document.createElement('div');rankPanel.className='panel dp-panel';rankPanel.id='rpeWageRank';
+rankPanel.innerHTML='<div class="panel-head"><div><h2>Ranking upah dibayar per AFD / unit</h2><p class="muted">10 tertinggi dan 10 terendah per unit, berdasarkan upah dibayar.</p></div></div><div class="dp-filters no-print"><div><label for="rpeWagePeriod">PERIODE RANKING</label><select id="rpeWagePeriod"><option value="0">BL · Bulan lalu</option><option value="1" selected>BI · Bulan ini</option><option value="2">SBI · Kumulatif</option></select></div><div><label for="rpeWageUnit">AFD / UNIT</label><select id="rpeWageUnit"><option value="">Seluruh RPE</option></select></div></div><p class="muted">Bulan = absensi cocok / bulan payroll. K dan M hanya dari absensi yang cocok.</p><div id="rpeWageRankBody"></div>';
+el('payDash').after(rankPanel);
+const wageRankHead=['No','NIK / nama','Jabatan','Bulan','K','M','Total premi','Upah dibayar'];
+function rpeWageRows(list){return list.map((r,i)=>[i+1,r.nik+' / '+r.name,r.job,r.matched+'/'+r.months,r.K??'—',r.M??'—',rup(r.prem),rup(r.net)])}
+function rpeRankingScope(){
+ const {a,bi}=dpScopeData(),period=Number(el('rpeWagePeriod').value),unit=el('rpeWageUnit').value,groups=rpeWageRanking(a,period,bi).filter(g=>!unit||g.unit===unit);
+ return {bi,period,unit,groups,label:dpPeriodTitles(bi)[period].join(' · ')};
+}
+function renderRpeWageRanks(){
+ const selector=el('rpeWageUnit'),old=selector.value,units=uniq(P.map(r=>r.division)).sort((a,b)=>a.localeCompare(b,'id',{numeric:true}));
+ selector.innerHTML=opt('','Seluruh RPE')+units.map(x=>opt(x,x)).join('');selector.value=units.includes(old)?old:'';
+ const {groups,label}=rpeRankingScope();
+ const table=(list)=>'<div class="scroll"><table><thead><tr>'+wageRankHead.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rpeWageRows(list).map(r=>'<tr>'+r.map((v,i)=>'<td'+(i>=3?' class="num"':'')+'>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+ el('rpeWageRankBody').innerHTML=groups.length?groups.map(g=>'<section class="rpe-wage-unit"><h3>'+esc(g.unit)+' · '+esc(label)+' · '+money(g.count)+' TK</h3><div class="rpe-wage-grid"><div><h4>10 upah tertinggi</h4>'+table(g.highest)+'</div><div><h4>10 upah terendah</h4>'+table(g.lowest)+'</div></div>'+(g.count<20?'<p class="muted">Daftar dapat beririsan karena jumlah TK di bawah 20.</p>':'')+'</section>').join(''):'<p class="muted">Belum ada data pada periode/unit ini.</p>';
+}
+el('rpeWagePeriod').onchange=renderRpeWageRanks;el('rpeWageUnit').onchange=renderRpeWageRanks;
+const rpeOldPayrollDashboard=renderPayrollDashboard;
+renderPayrollDashboard=function(){rpeOldPayrollDashboard();renderRpeWageRanks()};
+el('dpMonth').onchange=renderPayrollDashboard;el('dpJobUnit').onchange=renderPayrollDashboard;
+
+function rpeAddPayrollPages(){
+ const {bi,unit,a,j,units,jobs}=dpScopeData(),periods=dpPeriodTitles(bi),pages=[];
+ const add=(title,sub,head,rr,widths,n=8,lines=[])=>{
+  const count=Math.max(1,Math.ceil(rr.length/n));for(let i=0;i<count;i++)pages.push({title:title+(count>1?' ('+(i+1)+'/'+count+')':''),sub,head,rows:rr.slice(i*n,(i+1)*n),widths,lines:i===0?lines:[]});
+ };
+ const vals=t=>t?[money(t.n)+' / '+money(t.rows),rup(t.gross),rup(t.prem),rup(t.avgPrem),rup(t.net),rup(t.avg)]:Array(6).fill('—');
+ const extreme=v=>v?v.name+' ('+v.nik+') / '+v.months+' bln':'—';
+ const metrics=['TK unik / TK-bulan','Gaji kotor','Total premi','Rata-rata premi','Upah dibayar','Rata pendapatan','Upah tertinggi','Nama tertinggi','Upah terendah','Nama terendah'];
+ const summary=dpSlices(a,bi).map(b=>{const t=dpStats(b);return [...vals(t),t?rup(t.max.net):'—',t?extreme(t.max):'—',t?rup(t.min.net):'—',t?extreme(t.min):'—']});
+ add('Payroll Monitoring · Total RPE','Periode payroll mengikuti pilihan BI pada dashboard.',['Indikator',...periods.map(p=>p.join(' · '))],metrics.map((m,i)=>[m,...summary.map(x=>x[i])]),[.25,.25,.25,.25],10);
+ const groupPages=(label,groups,total,sub)=>{
+  const all=[['TOTAL',total],...groups];
+  periods.forEach((period,i)=>{
+   const ps=period.join(' · ');
+   add('Payroll '+label+' · '+period[0],sub+' | '+ps,['Kelompok','TK unik / bulan','Gaji kotor','Total premi','Rata premi','Upah dibayar','Rata pendapatan'],all.map(([name,rs])=>[name,...vals(dpStats(dpSlices(rs,bi)[i]))]),[.20,.10,.14,.13,.13,.15,.15],8);
+   add('Upah tertinggi & terendah · '+label+' · '+period[0],sub+' | '+ps,['Kelompok','Nama tertinggi / NIK / bulan','Upah tertinggi','Nama terendah / NIK / bulan','Upah terendah'],all.map(([name,rs])=>{const t=dpStats(dpSlices(rs,bi)[i]);return [name,t?extreme(t.max):'—',t?rup(t.max.net):'—',t?extreme(t.min):'—',t?rup(t.min.net):'—']}),[.20,.25,.15,.25,.15],8);
+  });
+ };
+ groupPages('per AFD / unit',units,a,'Seluruh RPE');groupPages('per jabatan',jobs,j,unit||'Total RPE');
+ const rank=rpeRankingScope();for(const g of rank.groups){for(const [title,list] of [['10 upah tertinggi',g.highest],['10 upah terendah',g.lowest]])add(title+' · '+g.unit,rank.label+' | '+money(g.count)+' TK',wageRankHead,rpeWageRows(list),[.055,.23,.21,.075,.065,.065,.14,.16],10,['Bulan = bulan absensi cocok / bulan payroll. K dan M hanya dari absensi cocok.',...(g.count<20?['Daftar dapat beririsan karena jumlah TK di bawah 20.']:[])])}
+ return pages;
+}
+reportNames.payroll='Gaji & Premi';
+const rpeOldReportPages=reportPages;
+reportPages=function(){
+ const mode=activeReport();if(mode==='payroll')return rpeAddPayrollPages();if(mode!=='dashboard')return rpeOldReportPages();
+ const t=stats(rows()),scope=el('scope').textContent;
+ const kpi={title:'Dashboard RPE · Ringkasan',sub:scope,head:['Indikator','Nilai'],rows:[['TK unik',fmt(t.n)],['Hari K',fmt(t.k)],['Hari tidak hadir',fmt(t.abs)],['% hadir / HK*',pct(t.rate)],['% tidak hadir / HK*',pct(t.absRate)],['TK tidak hadir',fmt(t.tkAbs)],['% TK tidak hadir',pct(t.tkRate)],['Total HK terpilih',fmt(t.total)]],widths:[.64,.36],lines:[el('coverage').textContent]};
+ const top=el('top'),tableRows=top?.querySelectorAll?[...top.querySelectorAll('tbody tr')].map(tr=>[...tr.cells].map(c=>c.textContent.trim())):[];
+ const topHead=top?.querySelectorAll?[...top.querySelectorAll('thead th')].map(c=>c.textContent.trim()):[];
+ const topPages=topHead.length?[0,5].filter(i=>i===0||tableRows.length>i).map(i=>({title:'10 karyawan dengan kode M terbanyak'+(tableRows.length>5?' ('+(i/5+1)+'/2)':''),sub:scope,head:topHead,rows:tableRows.slice(i,i+5),widths:[.05,.075,.14,.07,.09,.22,.075,.07,.07,.07,.07],lines:['Urutan jumlah kode M tercatat; verifikasi dengan HR.']})):[];
+ return [kpi,...rpeOldReportPages(),...topPages,...rpeAddPayrollPages()];
+};

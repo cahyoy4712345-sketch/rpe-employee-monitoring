@@ -65,3 +65,5 @@ body{padding-left:0!important}header{min-height:0;padding:16px 14px!important;ga
   .kpis,.pay-kpi{gap:6px}
   .kpi{padding:9px}
 }
+
+@media screen{.rpe-wage-unit{border-top:1px solid #e1e4e8;margin-top:18px;padding-top:14px}.rpe-wage-unit h3{margin:0 0 12px;font-size:1rem}.rpe-wage-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}.rpe-wage-grid h4{margin:4px 0 8px;color:#831b30}.rpe-wage-grid .scroll{max-height:none;overflow:auto}.rpe-wage-grid table{min-width:790px}.rpe-wage-grid td{white-space:normal}.rpe-wage-grid td.num{white-space:nowrap;text-align:right}}
