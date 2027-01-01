@@ -1,5 +1,5 @@
 'use strict';
-const CACHE='rpe-public-pwa-v10';
+const CACHE='rpe-public-pwa-v11';
 const root=self.registration.scope;
 const index=new URL('index.html',root).href;
 const data=new URL('data-public.json',root).href;
@@ -82,3 +82,4 @@ self.addEventListener('fetch',event=>{
  if(req.mode==='navigate'&&(path===root||path===index)){event.respondWith(navigation(req));return;}
  if(assets.includes(path)){event.respondWith((async()=>{const c=await caches.open(CACHE);return (await c.match(path))||fetch(req);})());}
 });
+
