@@ -10,7 +10,7 @@ function status(s){$('status').textContent=s}
 function network(){const x=$('network');x.textContent=navigator.onLine?'Online':'Offline';x.className='pill '+(navigator.onLine?'green':'orange')}
 function getSnapshot(){if(snapshot)return snapshot;try{const x=localStorage.getItem(SNAP);if(x)snapshot=JSON.parse(x)}catch(e){}return snapshot}
 function infoSnapshot(){const m=getSnapshot(),available=stagedSnapshot||publishedSnapshot||m;$('snapshotInfo').textContent=available?'Data tersedia: '+available.updated:'Belum ada data pada perangkat ini.';$('snapshotField').hidden=!!available;$('snapshotFile').required=!available;$('snapshotReady').hidden=!available;$('snapshotReady').textContent=publishedSnapshot?'Paket data terbaru tersedia otomatis. Tidak perlu unggah ulang.':available?'Data tersedia pada perangkat ini. Tidak perlu unggah ulang.':'';$('lastUpdate').textContent=m?'Data: '+m.updated:''}
-async function checkedCache(){try{const m=getSnapshot();infoSnapshot();const stamp=await idbGet('updated').catch(()=>null);if(stamp)$('lastUpdate').textContent='Update: '+new Date(stamp).toLocaleString('id-ID');const names=await caches.keys();let ready=false;for(const n of names.filter(n=>n.startsWith('rpe-payroll-shell-'))){const c=await caches.open(n);if(n.endsWith('-v10')&&await c.match(new URL('update-runtime.js',location.href))&&await c.match(new URL('worker-6.txt',location.href))&&await c.match(new URL('dashboard-responsive.css',location.href))){ready=true;break}}$('cache').textContent=ready?(m?'Offline siap':'PWA siap; impor data'):'Cache dalam proses';$('cache').className='pill '+(ready&&m?'green':'orange');return ready}catch(e){$('cache').textContent='Cache belum siap';return false}}
+async function checkedCache(){try{const m=getSnapshot();infoSnapshot();const stamp=await idbGet('updated').catch(()=>null);if(stamp)$('lastUpdate').textContent='Update: '+new Date(stamp).toLocaleString('id-ID');const names=await caches.keys();let ready=false;for(const n of names.filter(n=>n.startsWith('rpe-payroll-shell-'))){const c=await caches.open(n);if(n.endsWith('-v11')&&await c.match(new URL('update-runtime.js',location.href))&&await c.match(new URL('worker-6.txt',location.href))&&await c.match(new URL('dashboard-responsive.css',location.href))){ready=true;break}}$('cache').textContent=ready?(m?'Offline siap':'PWA siap; impor data'):'Cache dalam proses';$('cache').className='pill '+(ready&&m?'green':'orange');return ready}catch(e){$('cache').textContent='Cache belum siap';return false}}
 async function init(){network();if('serviceWorker' in navigator){try{reg=await navigator.serviceWorker.register('./sw.js',{scope:'./'});navigator.serviceWorker.ready.then(checkedCache);reg.addEventListener('updatefound',()=>{const w=reg.installing;w?.addEventListener('statechange',()=>{if(w.state==='activated')checkedCache()})});navigator.serviceWorker.addEventListener('controllerchange',checkedCache);await checkedCache()}catch(e){$('cache').textContent='Cache gagal';status('Cache belum berhasil disiapkan. Gunakan HTTPS atau localhost.')}}else $('cache').textContent='Offline tidak didukung'}
 window.addEventListener('online',()=>{network();reg?.update().catch(()=>{});checkedCache()});window.addEventListener('offline',network);window.addEventListener('resize',()=>document.documentElement.style.setProperty('--bar-height',$('bar').offsetHeight+'px'));
 function validSnapshot(m){return m&&typeof m.ciphertext==='string'&&m.ciphertext.length<=20000000&&/^[A-Za-z0-9+/=]+$/.test(m.ciphertext)&&typeof m.updated==='string'&&m.updated.length<=60&&/^[a-f0-9]{64}$/.test(m.sha256)}
@@ -98,6 +98,18 @@ function bridgeRuntime(items){
  window.rpePdfProxy={getDocument(opts){return {promise:(async()=>{const bytes=opts.data.buffer;const pages=await request('RPE_PDF',{bytes},[bytes]);return {numPages:pages.length,getPage:async p=>({getTextContent:async()=>({items:pages[p-1]})})}})()}}};
  window.addEventListener('message',e=>{if(e.source!==parent)return;const d=e.data;if(d?.type==='RPE_NAV'){if(typeof tab==='function')tab(d.tab==='payroll'?'payroll':d.tab==='dashboard'?'dashboard':'source');return}if(d?.type!=='RPE_RESULT')return;const item=pending.get(d.id);if(!item)return;clearTimeout(item.timer);pending.delete(d.id);if(d.error)item.reject(Error(d.error));else item.resolve(d.value)});
 }
+function rpeMobileNavigation(){
+ const nav=document.getElementById('nav');if(!nav||document.getElementById('rpeMobileMenu'))return;
+ const buttons=[...nav.querySelectorAll('button[data-tab]')];if(!buttons.length)return;
+ const wrapper=document.createElement('div');wrapper.className='rpe-mobile-nav no-print';
+ const label=document.createElement('label');label.htmlFor='rpeMobileMenu';label.textContent='Menu';
+ const select=document.createElement('select');select.id='rpeMobileMenu';select.setAttribute('aria-label','Pilih menu dashboard');
+ for(const button of buttons){const option=document.createElement('option');option.value=button.dataset.tab;option.textContent=button.textContent.trim();select.append(option)}
+ wrapper.append(label,select);nav.before(wrapper);document.body.classList.add('rpe-mobile-menu-ready');
+ const sync=()=>{const active=buttons.find(b=>b.classList.contains('active'));if(active)select.value=active.dataset.tab};
+ select.addEventListener('change',()=>{const b=buttons.find(b=>b.dataset.tab===select.value);if(b){b.click();window.scrollTo({top:0,behavior:'auto'})}});
+ const observer=new MutationObserver(sync);for(const b of buttons)observer.observe(b,{attributes:true,attributeFilter:['class']});sync();
+}
 async function secureFrame(raw,items){
  const runtime=await fetchText('update-runtime.js');const responsive=await fetchText('dashboard-responsive.css');
  const marker=/renderPayrollDashboard\(\);\s*\}\)\(\);\s*<\/script><\/body><\/html>/;
@@ -112,7 +124,7 @@ async function secureFrame(raw,items){
  .replace("+persist();$('pdfInput').value=''", "+' Tersimpan terenkripsi.'; $('pdfInput').value=''")
  .replace("const P=JSON.parse(document.getElementById('payrollData').textContent);","const P=JSON.parse(window.rpeSecureStorage.getItem('rpe-payroll-2026')||document.getElementById('payrollData').textContent);")
  .replace('const dpLatest=','let dpLatest=')
- .replace(marker,m=>runtime+'\n'+m).replace('</head>','<style>'+responsive+'</style></head>');
+ .replace(marker,m=>runtime+'\n'+m).replace('</head>','<style>'+responsive+'</style></head>').replace(/<\/body>\s*<\/html>\s*$/,()=>'<script>('+rpeMobileNavigation.toString()+')();<\/script></body></html>');
 }
 
 
