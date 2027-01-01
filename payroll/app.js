@@ -3,14 +3,14 @@ const EMBEDDED=new URL(location.href).searchParams.get('embedded')==='1'&&window
 if(!EMBEDDED&&window.parent===window)location.replace('../#gaji');
 document.body.classList.toggle('embedded',EMBEDDED);
 const $=id=>document.getElementById(id), enc=new TextEncoder(),dec=new TextDecoder(), AAD=enc.encode('RPE-PAYROLL-PWA-v1'), LOCAL_AAD=enc.encode('RPE-LOCAL-v1');
-const STORE='rpe-payroll-secure-local-v1', SNAP='rpe-payroll-private-snapshot-v1';let secret=null,reg=null,localData=null,saveQueue=Promise.resolve(),snapshot=null,stagedSnapshot=null;
+const STORE='rpe-payroll-secure-local-v1', SNAP='rpe-payroll-private-snapshot-v1';let secret=null,reg=null,localData=null,saveQueue=Promise.resolve(),snapshot=null,stagedSnapshot=null,publishedSnapshot=null;
 const from64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
 function to64(a){let b='';for(let i=0;i<a.length;i+=8192)b+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(b)}
 function status(s){$('status').textContent=s}
 function network(){const x=$('network');x.textContent=navigator.onLine?'Online':'Offline';x.className='pill '+(navigator.onLine?'green':'orange')}
 function getSnapshot(){if(snapshot)return snapshot;try{const x=localStorage.getItem(SNAP);if(x)snapshot=JSON.parse(x)}catch(e){}return snapshot}
-function infoSnapshot(){const m=getSnapshot();$('snapshotInfo').textContent=m?'Data tersedia: '+m.updated:'Belum ada data pada perangkat ini.';$('snapshotField').hidden=false;$('snapshotFile').required=!m&&!stagedSnapshot;$('snapshotReady').hidden=!m;$('lastUpdate').textContent=m?'Data: '+m.updated:''}
-async function checkedCache(){try{const m=getSnapshot();infoSnapshot();const stamp=await idbGet('updated').catch(()=>null);if(stamp)$('lastUpdate').textContent='Update: '+new Date(stamp).toLocaleString('id-ID');const names=await caches.keys();let ready=false;for(const n of names.filter(n=>n.startsWith('rpe-payroll-shell-'))){const c=await caches.open(n);if(n.endsWith('-v8')&&await c.match(new URL('update-runtime.js',location.href))&&await c.match(new URL('worker-6.txt',location.href))&&await c.match(new URL('dashboard-responsive.css',location.href))){ready=true;break}}$('cache').textContent=ready?(m?'Offline siap':'PWA siap; impor data'):'Cache dalam proses';$('cache').className='pill '+(ready&&m?'green':'orange');return ready}catch(e){$('cache').textContent='Cache belum siap';return false}}
+function infoSnapshot(){const m=getSnapshot(),available=stagedSnapshot||publishedSnapshot||m;$('snapshotInfo').textContent=available?'Data tersedia: '+available.updated:'Belum ada data pada perangkat ini.';$('snapshotField').hidden=!!available;$('snapshotFile').required=!available;$('snapshotReady').hidden=!available;$('snapshotReady').textContent=publishedSnapshot?'Paket data terbaru tersedia otomatis. Tidak perlu unggah ulang.':available?'Data tersedia pada perangkat ini. Tidak perlu unggah ulang.':'';$('lastUpdate').textContent=m?'Data: '+m.updated:''}
+async function checkedCache(){try{const m=getSnapshot();infoSnapshot();const stamp=await idbGet('updated').catch(()=>null);if(stamp)$('lastUpdate').textContent='Update: '+new Date(stamp).toLocaleString('id-ID');const names=await caches.keys();let ready=false;for(const n of names.filter(n=>n.startsWith('rpe-payroll-shell-'))){const c=await caches.open(n);if(n.endsWith('-v9')&&await c.match(new URL('update-runtime.js',location.href))&&await c.match(new URL('worker-6.txt',location.href))&&await c.match(new URL('dashboard-responsive.css',location.href))){ready=true;break}}$('cache').textContent=ready?(m?'Offline siap':'PWA siap; impor data'):'Cache dalam proses';$('cache').className='pill '+(ready&&m?'green':'orange');return ready}catch(e){$('cache').textContent='Cache belum siap';return false}}
 async function init(){network();if('serviceWorker' in navigator){try{reg=await navigator.serviceWorker.register('./sw.js',{scope:'./'});navigator.serviceWorker.ready.then(checkedCache);reg.addEventListener('updatefound',()=>{const w=reg.installing;w?.addEventListener('statechange',()=>{if(w.state==='activated')checkedCache()})});navigator.serviceWorker.addEventListener('controllerchange',checkedCache);await checkedCache()}catch(e){$('cache').textContent='Cache gagal';status('Cache belum berhasil disiapkan. Gunakan HTTPS atau localhost.')}}else $('cache').textContent='Offline tidak didukung'}
 window.addEventListener('online',()=>{network();reg?.update().catch(()=>{});checkedCache()});window.addEventListener('offline',network);window.addEventListener('resize',()=>document.documentElement.style.setProperty('--bar-height',$('bar').offsetHeight+'px'));
 function validSnapshot(m){return m&&typeof m.ciphertext==='string'&&m.ciphertext.length<=20000000&&/^[A-Za-z0-9+/=]+$/.test(m.ciphertext)&&typeof m.updated==='string'&&m.updated.length<=60&&/^[a-f0-9]{64}$/.test(m.sha256)}
@@ -28,6 +28,41 @@ async function restoreSnapshot(){
  }
  const saved=await idbGet('snapshot').catch(()=>null);
  if(saved){await verifiedBytes(saved);snapshot=saved;try{localStorage.setItem(SNAP,JSON.stringify(saved))}catch(e){}return saved}
+ return current;
+}
+async function fetchPublishedSnapshot(){
+ if(!navigator.onLine)return null;
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
+ try{
+  const url=new URL('../RPE_Payroll_Data_Desember_2026.rpe',location.href);
+  const res=await fetch(url,{cache:'no-store',signal:controller.signal,credentials:'same-origin'});
+  if(!res.ok)return null;
+  const text=await res.text();if(text.length>22000000)return null;
+  const next=JSON.parse(text);await verifiedBytes(next);return next;
+ }catch(e){return null}finally{clearTimeout(timer)}
+}
+function payloadCoverage(html){
+ const a=html.match(/<script id="dataset" type="application\/json">([\s\S]*?)<\/script>/),p=html.match(/<script id="payrollData" type="application\/json">([\s\S]*?)<\/script>/);
+ if(!a||!p)throw Error('Paket data tidak lengkap.');
+ const data=JSON.parse(a[1]),pay=JSON.parse(p[1]),months=new Map(),payroll=new Map();
+ for(const x of data.sources)months.set(x.month,{rows:x.rows,partial:!!x.partial});
+ for(const r of pay)payroll.set(r.month,(payroll.get(r.month)||0)+1);
+ return {months,payroll};
+}
+function extendsCoverage(oldRaw,newRaw){
+ const old=payloadCoverage(oldRaw),next=payloadCoverage(newRaw);
+ for(const [m,x] of old.months){const y=next.months.get(m);if(!y||y.rows<x.rows||(!x.partial&&y.partial))return false}
+ for(const [m,n] of old.payroll)if((next.payroll.get(m)||0)<n)return false;
+ return [...next.months].some(([m,y])=>!old.months.has(m)||y.rows>old.months.get(m).rows||(old.months.get(m).partial&&!y.partial))||[...next.payroll].some(([m,n])=>n>(old.payroll.get(m)||0));
+}
+async function chooseSnapshot(key){
+ const current=getSnapshot();
+ if(stagedSnapshot){await readSnapshot(key,stagedSnapshot);return stagedSnapshot}
+ if(!current){if(!publishedSnapshot)throw Error('Paket data belum tersedia.');await readSnapshot(key,publishedSnapshot);return publishedSnapshot}
+ let oldRaw;try{oldRaw=await readSnapshot(key,current)}catch(e){if(publishedSnapshot){await readSnapshot(key,publishedSnapshot);return publishedSnapshot}throw e}
+ if(publishedSnapshot&&publishedSnapshot.sha256!==current.sha256){
+  try{const raw=await readSnapshot(key,publishedSnapshot);if(extendsCoverage(oldRaw,raw))return publishedSnapshot}catch(e){}
+ }
  return current;
 }
 async function requestPersistence(){
@@ -102,7 +137,7 @@ $('form').onsubmit=async e=>{e.preventDefault();if(opening)return;opening=true;$
  const match=(await f.text()).match(/(?:^|\s)([A-Za-z0-9_-]{43})(?=\s|$)/);if(!match)throw Error('File aktivasi tidak valid.');
  bytes=from64(match[1]);const key=await crypto.subtle.importKey('raw',bytes,{name:'AES-GCM'},false,['encrypt','decrypt']);
  // Validate snapshot and prior encrypted updates before remembering the device.
- const candidate=stagedSnapshot||getSnapshot();await readSnapshot(key,candidate);await loadLocal(key);await rememberSnapshot(candidate);snapshot=candidate;stagedSnapshot=null;await idbPut('remembered-key',key);await requestPersistence();await openLocal(key);
+ const candidate=await chooseSnapshot(key);await loadLocal(key);await rememberSnapshot(candidate);snapshot=candidate;stagedSnapshot=null;await idbPut('remembered-key',key);await requestPersistence();await openLocal(key);
  }catch(err){secret=null;status(err.name==='OperationError'?'File aktivasi tidak cocok dengan data.':err.message||'Data tidak dapat dibuka.')}finally{bytes?.fill(0);$('keyfile').value='';$('unlock').disabled=false;opening=false}};
 window.addEventListener('message',async e=>{if(e.source!==$('app').contentWindow||e.origin!=='null'||!secret)return;const d=e.data,g=generation,k=secret;
  if(!d||!Number.isSafeInteger(d.id))return;
@@ -114,4 +149,4 @@ window.addEventListener('message',async e=>{if(e.source!==$('app').contentWindow
 $('updatePdf').onclick=()=>$('app').contentWindow.postMessage({type:'RPE_NAV',tab:'source'},'*');
 
 $('lock').onclick=async()=>{await saveQueue;try{await idbPut('remembered-key',undefined)}catch(e){$('cache').textContent='Gagal menghapus aktivasi';return}generation++;secret=null;localItems={};$('app').srcdoc='';$('app').hidden=true;$('login').hidden=false;$('lock').hidden=true;$('updatePdf').hidden=true;document.body.classList.remove('unlocked');status('Data dikunci; pilih file aktivasi untuk membuka kembali.');checkedCache()};
-infoSnapshot();init();(async()=>{try{await restoreSnapshot();infoSnapshot();const k=await idbGet('remembered-key');if(k&&getSnapshot()){opening=true;$('unlock').disabled=true;status('Membuka data perangkat…');await openLocal(k);await requestPersistence()}}catch(e){status('Aktivasi belum tersedia. Pilih file aktivasi asli.')}finally{opening=false;$('unlock').disabled=false}})();
+infoSnapshot();init();(async()=>{opening=true;$('unlock').disabled=true;status('Menyiapkan data payroll…');try{await restoreSnapshot();publishedSnapshot=await fetchPublishedSnapshot();infoSnapshot();const k=await idbGet('remembered-key').catch(()=>null);if(k&&(getSnapshot()||publishedSnapshot)){const candidate=await chooseSnapshot(k);await loadLocal(k);if(candidate.sha256!==getSnapshot()?.sha256){await rememberSnapshot(candidate);snapshot=candidate}await openLocal(k);await requestPersistence()}else status('')}catch(e){status('Data belum terbuka. Gunakan file aktivasi asli satu kali.')}finally{opening=false;$('unlock').disabled=false;infoSnapshot()}})();
